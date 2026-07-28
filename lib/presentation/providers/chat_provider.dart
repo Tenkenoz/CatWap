@@ -1,66 +1,38 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:firebase_database/firebase_database.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../../data/services/firebase_service.dart';
 import '../../domain/models/mensaje.dart';
+import '../../domain/models/usuario.dart';
 
 final firebaseServiceProvider = Provider((ref) => FirebaseService());
 
-// ID de usuario único para ti
-final userProvider = StateProvider<String>((ref) => 'Yo_Mismo_${DateTime.now().millisecondsSinceEpoch % 1000}');
-
-// Guardamos el tiempo de inicio para no notificar mensajes viejos
-final startTimeProvider = Provider((ref) => DateTime.now().millisecondsSinceEpoch);
-
-final chatMessagesProvider = StreamProvider<List<Mensaje>>((ref) {
-  final service = ref.watch(firebaseServiceProvider);
-  final currentUser = ref.watch(userProvider);
-  final startTime = ref.watch(startTimeProvider);
-  final localNotifications = FlutterLocalNotificationsPlugin();
-
-  return service.mensajesRef.onValue.map((event) {
-    final Map<dynamic, dynamic>? data = event.snapshot.value as Map<dynamic, dynamic>?;
-    if (data == null) return [];
-    
-    final messages = data.entries.map((entry) {
-      return Mensaje.fromJson(entry.value as Map<dynamic, dynamic>);
-    }).toList();
-
-    // Ordenar por tiempo (ascendente)
-    messages.sort((a, b) {
-      final t1 = a.timestamp is int ? a.timestamp : 0;
-      final t2 = b.timestamp is int ? b.timestamp : 0;
-      return t1.compareTo(t2);
-    });
-
-    // --- NOTIFICACIÓN AUTOMÁTICA CUANDO OTRO ESCRIBE ---
-    if (messages.isNotEmpty) {
-      final ultimo = messages.last;
-      final ts = ultimo.timestamp is int ? ultimo.timestamp : 0;
-
-      // Si el mensaje NO es mío y es NUEVO (después de abrir la app)
-      if (ultimo.userId != currentUser && ts > startTime) {
-        _notificarNuevoMensaje(ultimo, localNotifications);
-      }
-    }
-
-    return messages;
-  });
+final authStateProvider = StreamProvider<User?>((ref) {
+  return ref.watch(firebaseServiceProvider).authStateChanges;
 });
 
-void _notificarNuevoMensaje(Mensaje mensaje, FlutterLocalNotificationsPlugin plugin) {
-  const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
-    'high_importance_channel',
-    'Mensajes en vivo',
-    importance: Importance.max,
-    priority: Priority.high,
-    icon: '@mipmap/ic_launcher',
-  );
+final usuariosProvider = StreamProvider<List<Usuario>>((ref) {
+  return ref.watch(firebaseServiceProvider).getUsuarios();
+});
 
-  plugin.show(
-    mensaje.timestamp.hashCode,
-    '🐾 Garfield dice:',
-    mensaje.text,
-    const NotificationDetails(android: androidDetails),
-  );
-}
+final currentUserProvider = StreamProvider<Usuario?>((ref) {
+  final authUser = ref.watch(authStateProvider).value;
+  if (authUser == null) return Stream.value(null);
+  return ref.watch(firebaseServiceProvider).getUsuarioStream(authUser.uid);
+});
+
+
+final chatMessagesProvider = StreamProvider.family<List<Mensaje>, String>((ref, peerId) {
+  final service = ref.watch(firebaseServiceProvider);
+  final chatId = service.getChatId(peerId);
+  return service.getMensajesRef(chatId).onValue.map((event) {
+    final Map<dynamic, dynamic>? data = event.snapshot.value as Map?;
+    if (data == null) return <Mensaje>[];
+    final list = data.entries.map((e) => Mensaje.fromJson(e.value)).toList();
+    list.sort((a, b) {
+      final aTs = a.timestamp is int ? a.timestamp as int : 0;
+      final bTs = b.timestamp is int ? b.timestamp as int : 0;
+      return aTs.compareTo(bTs);
+    });
+    return list;
+  });
+});

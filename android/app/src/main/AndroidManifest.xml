@@ -4,7 +4,7 @@
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
-        android:label="pry_firebase_bdd"
+        android:label="CatWap"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
 
@@ -40,7 +40,7 @@
         <!-- ID del Canal por defecto para Firebase -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="high_importance_channel" />
+            android:value="chat_channel" />
     </application>
 
     <queries>

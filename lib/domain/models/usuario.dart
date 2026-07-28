@@ -1,11 +1,13 @@
 class Usuario {
   final String id;
   final String email;
+  final String nombre;
   final String? tokenFCM;
 
   Usuario({
     required this.id,
     required this.email,
+    required this.nombre,
     this.tokenFCM,
   });
 
@@ -13,6 +15,7 @@ class Usuario {
     return Usuario(
       id: json['id'] as String? ?? '',
       email: json['email'] as String? ?? '',
+      nombre: json['nombre'] as String? ?? '',
       tokenFCM: json['tokenFCM'] as String?,
     );
   }
@@ -21,6 +24,7 @@ class Usuario {
     return {
       'id': id,
       'email': email,
+      'nombre': nombre,
       'tokenFCM': tokenFCM,
     };
   }

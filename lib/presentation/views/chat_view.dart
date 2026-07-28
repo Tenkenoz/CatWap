@@ -1,174 +1,167 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/chat_provider.dart';
-import '../../domain/models/mensaje.dart';
+import '../../domain/models/usuario.dart';
 import '../widgets/chat_bubble.dart';
 
 class ChatView extends ConsumerStatefulWidget {
-  const ChatView({super.key});
+  final Usuario peer;
+  const ChatView({super.key, required this.peer});
 
   @override
   ConsumerState<ChatView> createState() => _ChatViewState();
 }
 
 class _ChatViewState extends ConsumerState<ChatView> {
-  final TextEditingController _controller = TextEditingController();
-  final ScrollController _scrollController = ScrollController();
+  final _controller = TextEditingController();
+  final _scrollController = ScrollController();
 
-  void _enviarMensaje() {
+  @override
+  void dispose() {
+    _controller.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _send() {
     final text = _controller.text.trim();
     if (text.isEmpty) return;
-
-    final currentUser = ref.read(userProvider);
-    final service = ref.read(firebaseServiceProvider);
-    
-    service.enviarMensaje(text, 'Yo', currentUser); // Enviamos 'Yo' como autor
-    
+    ref.read(firebaseServiceProvider).enviarMensajePrivado(widget.peer.id, text);
     _controller.clear();
-    _scrollToBottom();
   }
 
   void _scrollToBottom() {
-    Future.delayed(const Duration(milliseconds: 300), () {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 300),
-          curve: Curves.easeOut,
-        );
-      }
-    });
+    if (_scrollController.hasClients) {
+      Future.delayed(const Duration(milliseconds: 100), () {
+        if (_scrollController.hasClients) {
+          _scrollController.animateTo(
+            _scrollController.position.maxScrollExtent,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOut,
+          );
+        }
+      });
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final messagesAsyncValue = ref.watch(chatMessagesProvider);
-    final currentUser = ref.watch(userProvider);
+    final messagesAsync = ref.watch(chatMessagesProvider(widget.peer.id));
+    final currentUserId = ref.read(firebaseServiceProvider).currentUser?.uid;
+
+    final displayName = widget.peer.nombre.isNotEmpty
+        ? widget.peer.nombre
+        : widget.peer.email.split('@')[0];
 
     return Scaffold(
+      backgroundColor: const Color(0xFFECE5DD),
       appBar: AppBar(
-        elevation: 2,
-        backgroundColor: Colors.orange[700],
-        leading: const Padding(
-          padding: EdgeInsets.all(8.0),
-          child: CircleAvatar(
-            backgroundColor: Colors.white,
-            child: Icon(Icons.pets, color: Colors.orange),
-          ),
-        ),
-        title: const Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        title: Row(
           children: [
-            Text('CatWap 🐾', 
-              style: TextStyle(fontWeight: FontWeight.bold, color: Colors.white)),
-            Text('Conectado', 
-              style: TextStyle(fontSize: 12, color: Colors.white70)),
+            CircleAvatar(
+              backgroundColor: Colors.orange[200],
+              radius: 18,
+              child: Text(
+                displayName[0].toUpperCase(),
+                style: TextStyle(color: Colors.orange[800], fontWeight: FontWeight.bold),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    displayName,
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                  Text(
+                    widget.peer.email,
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.normal, color: Colors.white70),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
+        backgroundColor: Colors.orange[800],
+        foregroundColor: Colors.white,
       ),
-      body: Container(
-        decoration: BoxDecoration(
-          color: Colors.orange[50],
-          image: const DecorationImage(
-            image: NetworkImage('https://www.transparenttextures.com/patterns/cubes.png'),
-            opacity: 0.1,
-            repeat: ImageRepeat.repeat,
-          ),
-        ),
+      body: SafeArea(
         child: Column(
           children: [
             Expanded(
-              child: messagesAsyncValue.when(
+              child: messagesAsync.when(
                 data: (messages) {
-                  final sortedMessages = List<Mensaje>.from(messages)
-                    ..sort((a, b) {
-                      final t1 = a.timestamp is int ? a.timestamp : 0;
-                      final t2 = b.timestamp is int ? b.timestamp : 0;
-                      return t1.compareTo(t2);
-                    });
-                  
-                  _scrollToBottom();
-                  
+                  if (messages.isEmpty) {
+                    return const Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.chat, size: 60, color: Colors.orange),
+                          SizedBox(height: 12),
+                          Text(
+                            'Envia el primer mensaje!',
+                            style: TextStyle(fontSize: 16, color: Colors.black45),
+                          ),
+                        ],
+                      ),
+                    );
+                  }
+                  WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
                   return ListView.builder(
                     controller: _scrollController,
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    itemCount: sortedMessages.length,
+                    padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                    itemCount: messages.length,
                     itemBuilder: (context, index) {
-                      final message = sortedMessages[index];
+                      final msg = messages[index];
+                      final isMe = msg.senderId == currentUserId;
                       return ChatBubble(
-                        message: message.text,
-                        autor: message.autor,
-                        isMe: message.userId == currentUser,
-                        timestamp: message.timestamp,
+                        message: msg.text,
+                        isMe: isMe,
+                        timestamp: msg.timestamp,
                       );
                     },
                   );
                 },
                 loading: () => const Center(child: CircularProgressIndicator(color: Colors.orange)),
-                error: (err, stack) => Center(child: Text('Error: $err')),
+                error: (e, st) => Center(child: Text('Error: $e')),
               ),
             ),
-            _buildInputArea(),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildInputArea() {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.05),
-            blurRadius: 10,
-            offset: const Offset(0, -5),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  decoration: BoxDecoration(
-                    color: Colors.grey[100],
-                    borderRadius: BorderRadius.circular(30),
-                    border: Border.all(color: Colors.grey[300]!),
-                  ),
-                  child: TextField(
-                    controller: _controller,
-                    maxLines: null,
-                    decoration: const InputDecoration(
-                      hintText: 'Miau-ensaje...',
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.symmetric(vertical: 10),
+            Container(
+              color: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        hintText: 'Escribe un mensaje...',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(25),
+                          borderSide: BorderSide.none,
+                        ),
+                        filled: true,
+                        fillColor: const Color(0xFFF5F5F5),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      ),
+                      onSubmitted: (_) => _send(),
                     ),
-                    onSubmitted: (_) => _enviarMensaje(),
                   ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Material(
-                color: Colors.orange[800],
-                shape: const CircleBorder(),
-                elevation: 2,
-                child: InkWell(
-                  onTap: _enviarMensaje,
-                  customBorder: const CircleBorder(),
-                  child: const Padding(
-                    padding: EdgeInsets.all(12.0),
-                    child: Icon(Icons.send, color: Colors.white, size: 24),
+                  const SizedBox(width: 6),
+                  CircleAvatar(
+                    backgroundColor: Colors.orange[800],
+                    child: IconButton(
+                      icon: const Icon(Icons.send, color: Colors.white, size: 20),
+                      onPressed: _send,
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
